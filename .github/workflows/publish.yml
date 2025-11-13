@@ -1,0 +1,138 @@
+name: Publish to crates.io
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish (e.g., 0.1.0)'
+        required: true
+        type: string
+      dry-run:
+        description: 'Perform a dry run without actually publishing'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: Validate version format
+        run: |
+          if ! echo "${{ inputs.version }}" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Error: Version must be in format X.Y.Z (e.g., 0.1.0)"
+            exit 1
+          fi
+
+      - name: Check if version tag already exists
+        run: |
+          if git rev-parse "v${{ inputs.version }}" >/dev/null 2>&1; then
+            echo "Error: Version tag v${{ inputs.version }} already exists"
+            exit 1
+          fi
+
+      - name: Update workspace version
+        run: |
+          sed -i 's/^version = ".*"/version = "${{ inputs.version }}"/' Cargo.toml
+          echo "Updated workspace version to ${{ inputs.version }}"
+
+      - name: Verify workspace builds
+        run: |
+          cargo check --workspace
+          cargo build --workspace
+          cargo test --workspace
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Commit version changes
+        run: |
+          git add Cargo.toml
+          git commit -m "chore: bump version to ${{ inputs.version }}"
+
+      - name: Create and push git tag
+        run: |
+          git tag -a "v${{ inputs.version }}" -m "Release version ${{ inputs.version }}"
+          git push origin main
+          git push origin "v${{ inputs.version }}"
+
+      - name: Publish viot crate
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          cd viot
+          if [ "${{ inputs.dry-run }}" = "true" ]; then
+            echo "Dry run: would publish viot"
+            cargo publish --dry-run
+          else
+            cargo publish --token "$CARGO_REGISTRY_TOKEN"
+            echo "Successfully published viot v${{ inputs.version }}"
+          fi
+
+      - name: Wait for viot to be available
+        if: ${{ inputs.dry-run == false }}
+        run: |
+          echo "Waiting 30 seconds for viot to be available on crates.io..."
+          sleep 30
+
+      - name: Publish viot-ui crate
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          cd viot-ui
+          if [ "${{ inputs.dry-run }}" = "true" ]; then
+            echo "Dry run: would publish viot-ui"
+            cargo publish --dry-run
+          else
+            cargo publish --token "$CARGO_REGISTRY_TOKEN"
+            echo "Successfully published viot-ui v${{ inputs.version }}"
+          fi
+
+      - name: Wait for viot-ui to be available
+        if: ${{ inputs.dry-run == false }}
+        run: |
+          echo "Waiting 30 seconds for viot-ui to be available on crates.io..."
+          sleep 30
+
+      - name: Publish viot-markup crate
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          cd viot-markup
+          if [ "${{ inputs.dry-run }}" = "true" ]; then
+            echo "Dry run: would publish viot-markup"
+            cargo publish --dry-run
+          else
+            cargo publish --token "$CARGO_REGISTRY_TOKEN"
+            echo "Successfully published viot-markup v${{ inputs.version }}"
+          fi
+
+      - name: Report success
+        if: success()
+        run: |
+          echo "✅ All crates published successfully!"
+          echo "Version: ${{ inputs.version }}"
+          echo "Tag: v${{ inputs.version }}"
+
+      - name: Report failure
+        if: failure()
+        run: |
+          echo "❌ Publishing failed. Please check the logs above for details."
+          echo "You may need to:"
+          echo "  - Verify CARGO_REGISTRY_TOKEN is set correctly"
+          echo "  - Check that crate names are available on crates.io"
+          echo "  - Ensure all dependencies are published"
+          exit 1

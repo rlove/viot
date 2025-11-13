@@ -1,0 +1,10 @@
+[package]
+name = "viot-ui"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+description = "User interface functionality for viot"
+
+[dependencies]

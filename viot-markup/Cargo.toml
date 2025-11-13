@@ -1,0 +1,10 @@
+[package]
+name = "viot-markup"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+description = "Markup functionality for viot"
+
+[dependencies]
